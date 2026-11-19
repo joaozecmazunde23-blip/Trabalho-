@@ -1,0 +1,641 @@
+# =====================================================
+# TRABALHO PRATICO IV - ANALISE DE REGRESSAO
+# REGRESSAO LINEAR MULTIPLA
+# =====================================================
+
+# 1. INSTALACAO DOS PACOTES
+
+pacotes <- c(
+  "dplyr",
+  "tidyr",
+  "ggplot2",
+  "MASS",
+  "car",
+  "lmtest",
+  "performance",
+  "broom",
+  "readr",
+  "haven",
+  "writexl"
+)
+
+novos <- pacotes[
+  !pacotes %in% installed.packages()[, "Package"]
+]
+
+if(length(novos) > 0){
+  install.packages(novos)
+}
+
+# 2. CARREGAMENTO DOS PACOTES
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(MASS)
+library(car)
+library(lmtest)
+library(performance)
+library(broom)
+library(readr)
+library(haven)
+library(writexl)
+
+# IMPORTAR BASE DE DADOS
+
+largo <- read.delim("C:/Users/asus/Downloads/BasedeDados.txt") %>%
+  mutate(across(where(is.character), trimws))
+
+# VERIFICAR A BASE DE DADOS
+
+dim(largo)
+
+names(largo)
+
+str(largo)
+
+head(largo)
+
+summary(largo)
+
+# Verificar os grupos de tratamento
+table(largo$TREAT)
+
+# Verificar os momentos de avaliacao
+table(largo$VISIT)
+
+# Verificar valores omissos
+colSums(is.na(largo))
+
+
+
+# =====================================================
+# 3. PREPARACAO DOS DADOS
+# =====================================================
+
+# Verificar se existe apenas uma observacao
+# por participante em cada momento
+
+duplicados <- largo %>%
+  count(ID, VISIT) %>%
+  filter(n > 1)
+
+print(duplicados)
+
+# Transformar formato longo em formato largo
+
+dados <- largo %>%
+  dplyr::select(
+    ID,
+    TREAT,
+    GENDER,
+    SMOKESTATUS,
+    LIVINGSTATUS,
+    AGE,
+    VISIT,
+    WEIGHT
+  ) %>%
+  tidyr::pivot_wider(
+    id_cols = c(
+      ID,
+      TREAT,
+      GENDER,
+      SMOKESTATUS,
+      LIVINGSTATUS,
+      AGE
+    ),
+    names_from = VISIT,
+    values_from = WEIGHT
+  )
+
+# Verificar a base transformada
+
+head(dados)
+
+dim(dados)
+# Verificar a transformacao
+
+head(dados)
+
+names(dados)
+
+# Calcular a variacao absoluta do peso
+
+dados <- dados %>%
+  mutate(
+    Perda = PRE - POST
+  )
+
+# Verificar a variavel dependente
+
+summary(dados$Perda)
+
+# Verificar dimensao da nova base
+
+dim(dados)
+
+# =====================================================
+# 4. ANALISE EXPLORATORIA
+# =====================================================
+
+# Estatisticas descritivas gerais
+
+dados %>%
+  summarise(
+    N = n(),
+    Media = mean(Perda, na.rm = TRUE),
+    Desvio_Padrao = sd(Perda, na.rm = TRUE),
+    Mediana = median(Perda, na.rm = TRUE),
+    Minimo = min(Perda, na.rm = TRUE),
+    Maximo = max(Perda, na.rm = TRUE)
+  )
+
+# Estatisticas por grupo de tratamento
+
+tabela_tratamento <- dados %>%
+  group_by(TREAT) %>%
+  summarise(
+    N = n(),
+    Media = mean(Perda, na.rm = TRUE),
+    DP = sd(Perda, na.rm = TRUE),
+    Mediana = median(Perda, na.rm = TRUE),
+    Minimo = min(Perda, na.rm = TRUE),
+    Maximo = max(Perda, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+print(tabela_tratamento)
+
+# Grafico da perda de peso por tratamento
+
+ggplot(dados, aes(x = TREAT, y = Perda,
+                  fill = TREAT)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(
+    title = "Variacao absoluta do peso por grupo",
+    x = "Grupo de tratamento",
+    y = "Perda de peso (kg)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# Distribuicao da perda de peso
+
+ggplot(dados, aes(x = Perda)) +
+  geom_histogram(
+    bins = 15,
+    color = "black",
+    fill = "steelblue"
+  ) +
+  labs(
+    title = "Distribuicao da variacao absoluta do peso",
+    x = "Perda de peso (kg)",
+    y = "Frequencia"
+  ) +
+  theme_minimal()
+
+# =====================================================
+# 5. TRANSFORMACAO DAS VARIAVEIS
+# =====================================================
+
+dados <- dados %>%
+  mutate(
+    TREAT = as.factor(TREAT),
+    GENDER = as.factor(GENDER),
+    SMOKESTATUS = as.factor(SMOKESTATUS),
+    LIVINGSTATUS = as.factor(LIVINGSTATUS)
+  )
+
+# Verificar categorias
+
+levels(dados$TREAT)
+levels(dados$GENDER)
+levels(dados$SMOKESTATUS)
+levels(dados$LIVINGSTATUS)
+
+# Verificar frequencias
+
+table(dados$TREAT)
+table(dados$GENDER)
+table(dados$SMOKESTATUS)
+table(dados$LIVINGSTATUS)
+
+# Definir categorias de referencia
+# Ajustar os nomes conforme os valores reais da base
+
+# Exemplo, se a categoria existir:
+# dados$TREAT <- relevel(dados$TREAT, ref = "Controlo")
+# dados$GENDER <- relevel(dados$GENDER, ref = "Feminino")
+
+# Verificar a estrutura final
+
+str(dados)
+
+# =====================================================
+# 6. MODELO INICIAL
+# =====================================================
+
+# Remover observacoes incompletas nas variaveis do modelo
+
+dados_modelo <- dados %>%
+  dplyr::select(
+    Perda,
+    TREAT,
+    GENDER,
+    SMOKESTATUS,
+    LIVINGSTATUS,
+    AGE
+  ) %>%
+  na.omit()
+
+# Verificar tamanho da amostra
+
+nrow(dados_modelo)
+
+# Modelo inicial com efeitos principais
+
+modelo_inicial <- lm(
+  Perda ~ TREAT +
+    GENDER +
+    SMOKESTATUS +
+    LIVINGSTATUS +
+    AGE,
+  data = dados_modelo
+)
+
+# Modelo completo com todas as interacoes
+# de segunda ordem
+
+modelo_completo <- lm(
+  Perda ~ (
+    TREAT +
+      GENDER +
+      SMOKESTATUS +
+      LIVINGSTATUS +
+      AGE
+  )^2,
+  data = dados_modelo
+)
+
+# Resultados do modelo completo
+summary (modelo_inicial)
+summary(modelo_completo)
+
+# Coeficientes
+
+coef(modelo_completo)
+
+# ANOVA do modelo completo
+
+anova(modelo_completo)
+
+# =====================================================
+# 7. SELECCAO AUTOMATICA - STEPWISE
+# =====================================================
+
+# Modelo nulo
+
+modelo_nulo <- lm(
+  Perda ~ 1,
+  data = dados_modelo
+)
+
+# Aplicar o metodo Stepwise
+
+modelo_step <- stepAIC(
+  modelo_nulo,
+  scope = list(
+    lower = formula(modelo_nulo),
+    upper = formula(modelo_completo)
+  ),
+  direction = "both",
+  trace = TRUE
+)
+
+# Modelo selecionado
+
+summary(modelo_step)
+
+# Formula final
+
+formula(modelo_step)
+
+# Coeficientes do modelo selecionado
+
+coef(modelo_step)
+
+# Criterio AIC
+
+AIC(modelo_completo)
+AIC(modelo_step)
+
+# ANOVA do modelo final
+
+anova(modelo_step)
+
+# =====================================================
+# 8. SIGNIFICANCIA ESTATISTICA
+# =====================================================
+
+# Resumo completo
+
+summary(modelo_step)
+
+# Tabela organizada dos coeficientes
+
+resultados_coeficientes <- broom::tidy(
+  modelo_step,
+  conf.int = TRUE
+)
+
+print(resultados_coeficientes)
+
+# Intervalos de confianca
+
+confint(modelo_step)
+
+# Coeficiente de determinacao
+
+summary(modelo_step)$r.squared
+
+# R quadrado ajustado
+
+summary(modelo_step)$adj.r.squared
+
+# Teste F global
+
+anova(modelo_step)
+
+# AIC e BIC
+
+AIC(modelo_step)
+BIC(modelo_step)
+library(lmtest)
+
+dwtest(modelo_step)
+# =====================================================
+# 9.1 NORMALIDADE DOS RESIDUOS
+# =====================================================
+
+# Extrair residuos
+
+residuos <- residuals(modelo_step)
+
+# Teste de Shapiro-Wilk
+
+shapiro.test(residuos)
+
+# Histograma dos residuos
+
+hist(
+  residuos,
+  main = "Distribuicao dos residuos",
+  xlab = "Residuos",
+  col = "lightblue",
+  border = "black"
+)
+
+# Grafico Q-Q
+
+qqnorm(
+  residuos,
+  main = "Grafico Q-Q dos residuos"
+)
+
+qqline(
+  residuos,
+  col = "red",
+  lwd = 2
+)
+
+# =====================================================
+# 9.2 HOMOCEDASTICIDADE
+# =====================================================
+
+# Teste de Breusch-Pagan
+
+bptest(modelo_step)
+
+# Grafico dos residuos versus valores ajustados
+
+plot(
+  fitted(modelo_step),
+  residuos,
+  main = "Residuos versus valores ajustados",
+  xlab = "Valores ajustados",
+  ylab = "Residuos",
+  pch = 19
+)
+
+abline(
+  h = 0,
+  col = "red",
+  lwd = 2
+)
+
+# Grafico Scale-Location
+
+plot(
+  modelo_step,
+  which = 3
+)
+
+# =====================================================
+# 9.3 MULTICOLINEARIDADE
+# =====================================================
+
+# Calcular VIF
+
+vif(modelo_step)
+
+# Diagnostico de colinearidade
+
+check_collinearity(modelo_step)
+
+# =====================================================
+# 9.4 LINEARIDADE
+# =====================================================
+
+# Grafico dos residuos parciais
+
+crPlots(modelo_step)
+
+# Grafico residuos versus ajustados
+
+plot(
+  modelo_step,
+  which = 1
+)
+
+# =====================================================
+# 9.5 OBSERVACOES INFLUENTES
+# =====================================================
+
+# Distancia de Cook
+
+cook <- cooks.distance(modelo_step)
+
+# Limite de referencia
+
+limite <- 4 / nrow(dados_modelo)
+
+# Identificar observacoes influentes
+
+influentes <- which(cook > limite)
+
+print(influentes)
+
+# Valores da distancia de Cook
+
+cook
+
+# Grafico da distancia de Cook
+
+plot(
+  cook,
+  type = "h",
+  main = "Distancia de Cook",
+  xlab = "Observacoes",
+  ylab = "Distancia de Cook"
+)
+
+abline(
+  h = limite,
+  col = "red",
+  lwd = 2
+)
+
+# Grafico de influencia
+
+plot(
+  modelo_step,
+  which = 4
+)
+
+# =====================================================
+# 9.6 DIAGNOSTICO GERAL
+# =====================================================
+
+# Graficos de diagnostico do modelo
+
+par(mfrow = c(2, 2))
+
+plot(modelo_step)
+
+par(mfrow = c(1, 1))
+
+# Diagnostico completo
+
+check_model(modelo_step)
+
+# =====================================================
+# 10. COMPARACAO DOS MODELOS
+# =====================================================
+
+# Comparacao dos modelos
+
+AIC(modelo_inicial, modelo_completo, modelo_step)
+
+BIC(modelo_inicial, modelo_completo, modelo_step)
+
+# Comparacao dos R quadrados
+
+comparacao <- data.frame(
+  Modelo = c(
+    "Modelo inicial",
+    "Modelo completo",
+    "Modelo Stepwise"
+  ),
+  R2 = c(
+    summary(modelo_inicial)$r.squared,
+    summary(modelo_completo)$r.squared,
+    summary(modelo_step)$r.squared
+  ),
+  R2_Ajustado = c(
+    summary(modelo_inicial)$adj.r.squared,
+    summary(modelo_completo)$adj.r.squared,
+    summary(modelo_step)$adj.r.squared
+  ),
+  AIC = c(
+    AIC(modelo_inicial),
+    AIC(modelo_completo),
+    AIC(modelo_step)
+  ),
+  BIC = c(
+    BIC(modelo_inicial),
+    BIC(modelo_completo),
+    BIC(modelo_step)
+  )
+)
+
+print(comparacao)
+
+# =====================================================
+# 11. EXPORTACAO DOS RESULTADOS
+# =====================================================
+
+# Tabela de coeficientes
+
+tabela_coeficientes <- broom::tidy(
+  modelo_step,
+  conf.int = TRUE
+)
+
+# Tabela de ajustamento
+
+tabela_ajustamento <- data.frame(
+  R2 = summary(modelo_step)$r.squared,
+  R2_Ajustado = summary(modelo_step)$adj.r.squared,
+  AIC = AIC(modelo_step),
+  BIC = BIC(modelo_step),
+  N = nobs(modelo_step)
+)
+
+# Tabela de pressupostos
+
+tabela_pressupostos <- data.frame(
+  Pressuposto = c(
+    "Normalidade",
+    "Homocedasticidade"
+  ),
+  Valor_p = c(
+    shapiro.test(residuos)$p.value,
+    bptest(modelo_step)$p.value
+  )
+)
+
+# Exportar todas as tabelas para Excel
+
+write_xlsx(
+  list(
+    Descritiva = tabela_tratamento,
+    Coeficientes = tabela_coeficientes,
+    Ajustamento = tabela_ajustamento,
+    Pressupostos = tabela_pressupostos,
+    Comparacao = comparacao
+  ),
+  "Resultados_Regressao.xlsx"
+)
+
+# Guardar o modelo final
+
+saveRDS(
+  modelo_step,
+  "Modelo_Final_Regressao.rds"
+)
+
+# Guardar a base preparada
+
+write.csv(
+  dados_modelo,
+  "Base_Modelo_Regressao.csv",
+  row.names = FALSE
+)
+
+# Mostrar o modelo final
+
+formula(modelo_step)
+
+summary(modelo_step)
+
+cat("Analise concluida com sucesso!")
