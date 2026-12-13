@@ -76,7 +76,6 @@ auditoria <- data.frame(
 print(auditoria)
 guardar(auditoria, "01_auditoria.csv")
 
-# DPT e pentavalente repetem as mesmas doses nesta base: conta-se só uma série
 if (all(c("H51", "H52", "H53") %in% names(base_original))) {
   concord <- data.frame(
     comparacao = c("H3/H51", "H5/H52", "H7/H53"),
@@ -91,11 +90,7 @@ if (all(c("H51", "H52", "H53") %in% names(base_original))) {
 #==============================================================================
 # 2. VARIÁVEL DEPENDENTE
 #==============================================================================
-# Regra do enunciado:
-#  - Dose recebida: códigos 1, 2 ou 3.
-#  - Dose NÃO recebida: código 0, código 8 (não sabe) e valores em falta.
-#  - Completa = BCG + 3 DPT + 3 pólio + 1 sarampo (8 doses).
-#  - H0 (pólio à nascença) não entra; H51-H53 não entram (repetem H3, H5, H7).
+
 indicador_dose <- function(x) as.integer(x %in% c(1, 2, 3))
 
 base <- base_original %>%
@@ -192,7 +187,7 @@ base <- base %>%
   )
 
 # ---- RELIGIÃO -----------------------------------------------------------------
-# O dicionário não traz os rótulos de V130.
+
 mapa_religiao <- c("1" = "Católica", "2" = "Islâmica", "3" = "Protestante",
                    "4" = "Protestante", "5" = "Outra", "6" = "Outra", "96" = "Outra")
 cat("\nCódigos de V130 na base:\n"); print(table(base$V130, useNA = "ifany"))
@@ -218,8 +213,7 @@ vars_parceiro <- c("idade_parceiro_mod", "escolaridade_parceiro", "ocupacao_parc
 
 stopifnot(all(!is.na(base$peso) & base$peso > 0), all(!is.na(base$V021)), all(!is.na(base$V022)))
 
-# Casos completos nas variáveis do modelo (o desenho é construído na base
-# inteira; os subconjuntos são domínios, nunca amostras novas)
+
 base$cc_principal <- as.integer(complete.cases(base[, vars_candidatas]))
 base$cc_parceiro  <- as.integer(base$cc_principal == 1 & complete.cases(base[, vars_parceiro]))
 
@@ -238,7 +232,7 @@ cobertura <- function(desenho) {
   data.frame(cobertura_pct = 100 * as.numeric(r), IC95_inf = 100 * ic[1], IC95_sup = 100 * ic[2])
 }
 
-# Resultado principal: regra do enunciado (8 e NA = dose não recebida)
+# Resultado principal: 
 cob_global <- cobertura(desenho_base)
 cat("\nCobertura ponderada de vacinação completa (regra do enunciado):\n"); print(cob_global)
 
